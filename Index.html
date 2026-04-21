@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LPOS v2.1</title>
+<style>
+body{margin:0;background:#020617;color:#e5e7eb;font-family:sans-serif;overflow:hidden}
+#desktop{position:fixed;inset:0}
+.icon{position:absolute;width:72px;text-align:center;font-size:11px;cursor:pointer}
+.icon div{background:#111;border-radius:12px;padding:10px;margin-bottom:4px}
+.window{position:absolute;background:#111;border:1px solid #444;border-radius:10px;display:flex;flex-direction:column;min-width:250px;min-height:150px}
+.header{background:#222;padding:5px;cursor:move;display:flex}
+.header span{flex:1}
+.body{flex:1;padding:6px;overflow:auto}
+.taskbar{position:fixed;bottom:0;left:0;right:0;height:40px;background:#111;display:flex;align-items:center;padding:4px}
+#startMenu{position:fixed;bottom:45px;left:5px;background:#111;border:1px solid #444;padding:8px;display:none}
+</style>
+</head>
+<body>
+
+<div id="desktop"></div>
+<div id="startMenu"></div>
+<div class="taskbar">
+<button onclick="toggleStart()">Start</button>
+</div>
+
+<script>
+const OS={
+ apps:{},
+ files: JSON.parse(localStorage.getItem("files")||"[]"),
+ z:10
+};
+
+// ---------- FILE SYSTEM ----------
+function saveFS(){
+ localStorage.setItem("files",JSON.stringify(OS.files));
+}
+
+function addFile(file){
+ OS.files.push(file);
+ saveFS();
+ renderDesktop();
+}
+
+// ---------- APPS ----------
+function registerApp(id,app){
+ OS.apps[id]=app;
+ localStorage.setItem("apps",JSON.stringify(Object.keys(OS.apps)));
+ addFile({type:"app",id,name:id,x:20+Math.random()*200,y:20});
+}
+
+// ---------- WINDOWS ----------
+function createWindow(title,content){
+ const win=document.createElement("div");
+ win.className="window";
+ win.style.left="50px";win.style.top="50px";
+ win.style.zIndex=OS.z++;
+
+ const head=document.createElement("div");
+ head.className="header";
+ head.innerHTML="<span>"+title+"</span><button>X</button>";
+
+ const body=document.createElement("div");
+ body.className="body";
+ body.appendChild(content);
+
+ head.querySelector("button").onclick=()=>win.remove();
+
+ win.appendChild(head);
+ win.appendChild(body);
+ document.body.appendChild(win);
+
+ let dx,dy,drag=false;
+ head.onpointerdown=e=>{
+   drag=true;dx=e.clientX-win.offsetLeft;dy=e.clientY-win.offsetTop;
+ };
+ window.onpointermove=e=>{
+   if(!drag)return;
+   win.style.left=(e.clientX-dx)+"px";
+   win.style.top=(e.clientY-dy)+"px";
+ };
+ window.onpointerup=()=>drag=false;
+
+ return win;
+}
+
+// ---------- DESKTOP ----------
+function renderDesktop(){
+ const d=document.getElementById("desktop");
+ d.innerHTML="";
+
+ OS.files.forEach(f=>{
+   const icon=document.createElement("div");
+   icon.className="icon";
+   icon.style.left=f.x+"px";
+   icon.style.top=f.y+"px";
+
+   icon.innerHTML="<div>📄</div>"+f.name;
+
+   icon.ondblclick=()=>{
+     if(f.type==="app") openApp(f.id);
+     if(f.type==="folder") openFolder(f);
+   };
+
+   d.appendChild(icon);
+ });
+}
+
+// ---------- FOLDERS ----------
+function openFolder(folder){
+ const wrap=document.createElement("div");
+
+ OS.files.filter(f=>f.parent===folder.name).forEach(f=>{
+   const btn=document.createElement("button");
+   btn.textContent=f.name;
+   btn.onclick=()=>openApp(f.id);
+   wrap.appendChild(btn);
+ });
+
+ createWindow(folder.name,wrap);
+}
+
+// ---------- START ----------
+function toggleStart(){
+ const m=document.getElementById("startMenu");
+ m.style.display=m.style.display==="block"?"none":"block";
+ m.innerHTML="";
+
+ Object.keys(OS.apps).forEach(id=>{
+   const b=document.createElement("button");
+   b.textContent=id;
+   b.onclick=()=>openApp(id);
+   m.appendChild(b);
+ });
+
+ const imp=document.createElement("input");
+ imp.type="file";
+ imp.accept=".js,.html";
+ imp.onchange=e=>importApp(e.target.files[0]);
+
+ m.appendChild(document.createElement("hr"));
+ m.appendChild(imp);
+}
+
+// ---------- IMPORT ----------
+function importApp(file){
+ const r=new FileReader();
+ r.onload=()=>{
+   const txt=r.result;
+
+   if(file.name.endsWith(".js")){
+     const s=document.createElement("script");
+     s.textContent=txt;
+     document.body.appendChild(s);
+     if(window.LPOSApp){
+       registerApp(window.LPOSApp.id,()=>window.LPOSApp.create());
+     }
+   }
+
+   if(file.name.endsWith(".html")){
+     const id="html-"+Date.now();
+     registerApp(id,()=>{
+       const iframe=document.createElement("iframe");
+       iframe.style.width="100%";
+       iframe.style.height="100%";
+       iframe.srcdoc=txt;
+       return iframe;
+     });
+   }
+ };
+ r.readAsText(file);
+}
+
+// ---------- APPS ----------
+function openApp(id){
+ const app=OS.apps[id];
+ if(!app)return alert("Missing app");
+ createWindow(id,app());
+}
+
+// Browser
+registerApp("Browser",()=>{
+ const wrap=document.createElement("div");
+ const input=document.createElement("input");
+ input.placeholder="Search or URL";
+ input.style.width="70%";
+
+ const btn=document.createElement("button");
+ btn.textContent="Go";
+
+ const fs=document.createElement("button");
+ fs.textContent="⛶";
+
+ const frame=document.createElement("iframe");
+ frame.style.width="100%";frame.style.height="85%";
+
+ btn.onclick=()=>{
+   let v=input.value;
+   if(!v.startsWith("http")) v="https://duckduckgo.com/?q="+encodeURIComponent(v);
+   frame.src=v;
+ };
+
+ fs.onclick=()=>frame.requestFullscreen();
+
+ wrap.append(input,btn,fs,frame);
+ return wrap;
+});
+
+// Notes
+registerApp("Notes",()=>{
+ const t=document.createElement("textarea");
+ t.style.width="100%";t.style.height="100%";
+ t.value=localStorage.getItem("notes")||"";
+ t.oninput=()=>localStorage.setItem("notes",t.value);
+ return t;
+});
+
+// ---------- INIT ----------
+renderDesktop();
+</script>
+
+</body>
+</html>
